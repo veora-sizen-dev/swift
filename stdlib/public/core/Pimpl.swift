@@ -132,6 +132,32 @@
 /// declares the `@Pimpl` extension; the pointer refers to a class instance,
 /// so binding its memory to `PimplStorage` reads garbage.
 ///
+/// ### C++ owners
+///
+/// The extended type needn't be written in Swift. A C++ class with a
+/// `void *swiftStorage = nullptr` data member imports with that member typed
+/// `UnsafeMutableRawPointer!`, so `@Pimpl("swiftStorage")` gives it properties
+/// whose types C++ has no way to describe, without the C++ header mentioning
+/// them or its layout changing. Its constructors and destructor reach the
+/// lifecycle methods through private member functions that Swift defines with
+/// `@cxx @implementation`, such as `initStorage()`, `copyStorage(const T &)`
+/// and `destroyStorage()`. If the class imports as a value type, they must be
+/// `@unsafe`, and `copyStorage`'s parameter `borrowing`.
+///
+/// The member has to start as `nullptr`, since `initPimpl` checks it, and has
+/// to be a `void *`: a pointer to an incomplete type, as in `Impl *pImpl`,
+/// imports as `OpaquePointer!`, which `@Pimpl` can't use. Code that can't
+/// change it puts a computed `UnsafeMutableRawPointer?` property, converting
+/// both ways, in front of it. A move constructor that takes the pointer and
+/// leaves `nullptr` behind is enough: copying a moved-from object gives one
+/// without storage.
+///
+/// The pointer needn't be public on the C++ side either. `SWIFT_PRIVATE_FILEID`
+/// grants the Swift extensions in one named file access to a class's
+/// non-public members, and it covers what `@Pimpl` expands into the extension,
+/// so a `private` data member is reachable by the generated code and by
+/// nothing else.
+///
 /// - Parameters:
 ///   - pointer: The name of the `UnsafeMutableRawPointer?` stored property of
 ///     the extended type that holds the storage, which has to be an

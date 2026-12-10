@@ -4,7 +4,8 @@
 // RUN: split-file %s %t
 
 // A value type needs `valueType: true`, which makes the lifecycle methods
-// `mutating`, and a class the default; the other value doesn't compile.
+// `mutating`, and a class the default; the other value doesn't compile. C++
+// owners are in test/Interop/Cxx/pimpl/owner-kinds.swift.
 
 // RUN: %target-swift-frontend %t/right.swift -emit-sil -o /dev/null -plugin-path %swift-plugin-dir -verify
 // RUN: not %target-swift-frontend -typecheck -diagnostic-style llvm -plugin-path %swift-plugin-dir %t/wrong-SwiftFinalClass.swift 2>&1 | %FileCheck --check-prefix=CLASS -DOWNER=SwiftFinalClass %s
