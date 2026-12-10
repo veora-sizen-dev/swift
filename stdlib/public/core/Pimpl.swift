@@ -174,7 +174,14 @@ public func _pimplObject<T: AnyObject>(
   file: StaticString = #fileID, line: UInt = #line
 ) -> T {
   guard let pointer = unsafe pointer else {
+#if $Embedded
+    // A trap in place: calling out of line would make leaf functions non-leaf.
+    fatalError(
+      "'@Pimpl' property used while its storage pointer is nil, before initPimpl or after deinitPimpl",
+      file: file, line: line)
+#else
     _pimplStorageIsNil(file: file, line: line)
+#endif
   }
   return unsafe unsafeBitCast(pointer, to: T.self)
 }
@@ -199,7 +206,13 @@ public func _pimplCheckUninitialized(
   file: StaticString = #fileID, line: UInt = #line
 ) {
   if unsafe pointer != nil {
+#if $Embedded
+    fatalError(
+      "initPimpl called on an owner that already has '@Pimpl' storage",
+      file: file, line: line)
+#else
     _pimplAlreadyInitializedTrap(file: file, line: line)
+#endif
   }
 }
 
@@ -243,6 +256,7 @@ public func _pimplCopy<T>(_ value: borrowing T) -> T {
 @inline(never)
 public func _pimplCheckExclusiveAccess<T: ~Copyable>(_ value: inout T) {}
 
+#if !$Embedded
 // The traps' messages, out of line. A `precondition` in an inlined helper
 // would be folded into a bare trap in optimized clients, and calling
 // `fatalError` in place would grow every accessor.
@@ -270,3 +284,4 @@ internal func _pimplAlreadyInitializedTrap(
     "initPimpl called on an owner that already has '@Pimpl' storage",
     file: file, line: line)
 }
+#endif
