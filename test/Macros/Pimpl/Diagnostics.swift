@@ -153,6 +153,17 @@ extension NonLiteralPointerOwner {
   var name: String // expected-error {{extensions must not contain stored properties}}
 }
 
+let copyable = true
+final class NonLiteralCopyableOwner {
+  var pImpl: UnsafeMutableRawPointer?
+}
+
+// expected-error@+1 {{'@Pimpl' requires a Boolean literal for 'copyable'}}
+@Pimpl(copyable: copyable)
+extension NonLiteralCopyableOwner {
+  var name: String // expected-error {{extensions must not contain stored properties}}
+}
+
 let valueType = true
 final class NonLiteralValueTypeOwner {
   var pImpl: UnsafeMutableRawPointer?

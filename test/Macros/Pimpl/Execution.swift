@@ -23,7 +23,7 @@ struct Point {
   init() {}
 }
 
-@Pimpl("storage", valueType: true)
+@Pimpl("storage", valueType: true, copyable: true)
 extension Point {
   var x: Double = 0
   var y: Double = 0
@@ -37,6 +37,12 @@ extension Point {
   }
 
   var isOrigin: Bool { x == 0 && y == 0 }
+
+  func duplicate() -> Point {
+    var copy = Point()
+    copy.initPimpl(copying: self)
+    return copy
+  }
 }
 
 /// Escaped identifiers.
@@ -131,12 +137,26 @@ extension Owner {
   }
 }
 
+/// A class owner with copy support, like a C++ reference type that C++
+/// copies.
+final class Document {
+  var pImpl: UnsafeMutableRawPointer?
+  init(lines: [String]) { initPimpl(lines: lines) }
+  init(copying other: Document) { initPimpl(copying: other) }
+  deinit { deinitPimpl() }
+}
+
+@Pimpl(copyable: true)
+extension Document {
+  var lines: [String] = []
+}
+
 /// The storage is created by `initPimpl` and freed by `deinitPimpl()`.
 final class Lifecycle {
   var pImpl: UnsafeMutableRawPointer?
 }
 
-@Pimpl
+@Pimpl(copyable: true)
 extension Lifecycle {
   static let extensionLine = #line - 1
   var tracked: Tracked = Tracked()
@@ -266,6 +286,54 @@ PimplTestSuite.test("initPimpl twice traps")
     expectCrashLater()
     owner.initPimpl()
   }
+
+PimplTestSuite.test("initPimpl(copying:) on an owner with storage traps")
+  .crashOutputMatches("initPimpl called on an owner that already has '@Pimpl' storage")
+  .code {
+    let source = Lifecycle()
+    source.initPimpl()
+    let owner = Lifecycle()
+    owner.initPimpl()
+    expectCrashLater()
+    owner.initPimpl(copying: source)
+  }
+
+PimplTestSuite.test("initPimpl(copying:) from an owner without storage gives none") {
+  // As for a moved-from C++ object, the copy is what its source is.
+  let source = Lifecycle()
+  let owner = Lifecycle()
+  owner.initPimpl(copying: source)
+  expectNil(owner.pImpl)
+  // It can still get storage of its own.
+  owner.initPimpl()
+  expectNotNil(owner.pImpl)
+  owner.deinitPimpl()
+}
+
+PimplTestSuite.test("initPimpl(copying:) gives independent storage") {
+  var point = Point(x: 1, y: 2)
+  point.tags = ["shared"]
+  defer { point.deinitPimpl() }
+
+  var copy = point.duplicate()
+  defer { copy.deinitPimpl() }
+
+  expectNotEqual(copy.storage, point.storage)
+
+  copy.x = 99
+  copy.tags.append("mine")
+  expectEqual(1, point.x)
+  expectEqual(["shared"], point.tags)
+  expectEqual(["shared", "mine"], copy.tags)
+}
+
+PimplTestSuite.test("initPimpl(copying:) on a class owner") {
+  let document = Document(lines: ["x"])
+  let copy = Document(copying: document)
+  copy.lines.append("y")
+  expectEqual(["x"], document.lines)
+  expectEqual(["x", "y"], copy.lines)
+}
 
 PimplTestSuite.test("initPimpl after deinitPimpl creates new storage") {
   let owner = Owner()
@@ -447,6 +515,27 @@ PimplTestSuite.test("destroyPimpl from a pointer alone") {
 
 PimplTestSuite.test("destroyPimpl of nil is a no-op") {
   Lifecycle.destroyPimpl(nil)
+}
+
+PimplTestSuite.test("copyPimpl from a pointer gives independent storage") {
+  var point = Point(x: 1, y: 2)
+  point.tags = ["shared"]
+  defer { point.deinitPimpl() }
+
+  var copy = Point()
+  copy.storage = Point.copyPimpl(point.storage)
+  defer { copy.deinitPimpl() }
+
+  expectNotEqual(copy.storage, point.storage)
+  expectEqual(1, copy.x)
+  expectEqual(["shared"], copy.tags)
+
+  copy.x = 99
+  expectEqual(1, point.x)
+}
+
+PimplTestSuite.test("copyPimpl of nil is nil") {
+  expectNil(Point.copyPimpl(nil))
 }
 
 PimplTestSuite.test("the storage from a raw pointer") {

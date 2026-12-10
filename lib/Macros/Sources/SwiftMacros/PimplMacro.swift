@@ -23,8 +23,8 @@ import SwiftSyntaxMacros
 /// - `memberAttribute` tags each of those members with `@_PimplAccessors`,
 ///   which turns it into a computed property that projects its field in place.
 /// - `member` adds the storage class those accessors address, the instance
-///   methods `initPimpl` and `deinitPimpl()`, and the static functions they
-///   call.
+///   methods `initPimpl`, `deinitPimpl()` and, on request,
+///   `initPimpl(copying:)`, and the static functions they call.
 public enum PimplMacro {
   /// The templates below are formatted already, and reformatting them would
   /// also reflow the initial values that become parameter defaults.
@@ -231,7 +231,63 @@ extension PimplMacro: MemberMacro {
       }
       """
 
-    return [storageClass, allocator, destructor, initializer, deinitializer]
+    guard arguments.copyable else {
+      return [storageClass, allocator, destructor, initializer, deinitializer]
+    }
+
+    // Field by field, into a new storage object. A noncopyable property makes
+    // `_pimplCopy` fail to type-check, naming its type, which is why it is
+    // opt-in. The object is created directly rather than by `allocatePimpl`,
+    // which doesn't take every field.
+    let fieldCopies = properties.map { "\($0.label): _pimplCopy(source.\($0.name))" }
+      .joined(separator: ", ")
+    let copyStatements =
+      (properties.isEmpty
+        ? ["guard unsafe pointer != nil else { return nil }"]
+        : [
+          "guard let pointer = unsafe pointer else { return nil }",
+          "let source = unsafe _pimplObject(pointer, \(storageTypeName).self)",
+        ])
+      + [
+        "return unsafe UnsafeMutableRawPointer(Unmanaged.passRetained(\(storageTypeName)(\(fieldCopies))).toOpaque())"
+      ]
+    let copier: DeclSyntax = """
+      /// Returns new storage holding a copy of the out-of-line storage at \
+      `pointer`,
+      /// or `nil` if it is `nil`.
+      ///
+      /// The caller takes ownership of the result, which must eventually be \
+      passed
+      /// to `destroyPimpl(_:)`.
+      \(raw: ignoreHints)
+      @unsafe \(raw: access)static func copyPimpl(_ pointer: UnsafeMutableRawPointer?) \
+      -> UnsafeMutableRawPointer? {
+      \(raw: copyStatements.map { "  \($0)" }.joined(separator: "\n"))
+      }
+      """
+
+    // The parameter spells the extended type as the extension does. `Self`
+    // would do for value types, but in a class it is covariant, which a
+    // parameter can't be. An owner without storage, such as a moved-from C++
+    // object, copies as one without storage, as `copyPimpl(nil)` does; `copy`
+    // isn't optional, so a non-optional pointer gets only `_pimplTake`'s error.
+    let ownerType = extensionDecl.extendedType.trimmedDescription
+    let copyingInitializer: DeclSyntax = """
+      /// Creates the out-of-line storage, holding a copy of each of `other`'s
+      /// properties. If `other` has none, as after a C++ move, neither does
+      /// this value.
+      ///
+      /// Traps if the storage already exists.
+      \(raw: ignoreHints)
+      \(raw: access)\(raw: mutating)func initPimpl(copying other: borrowing \(raw: ownerType)) {
+        unsafe _pimplCheckUninitialized(self.\(raw: pointer))
+        if let copy = unsafe Self.copyPimpl(other.\(raw: pointer)) { unsafe self.\(raw: pointer) = copy }
+      }
+      """
+
+    return [
+      storageClass, allocator, copier, destructor, initializer, copyingInitializer, deinitializer,
+    ]
   }
 }
 
@@ -288,6 +344,9 @@ private struct PimplArguments {
   /// The name of the stored raw pointer property that holds the storage.
   var pointer: TokenSyntax
 
+  /// Whether to generate `copyPimpl` and `initPimpl(copying:)`.
+  var copyable: Bool
+
   /// Whether the extended type is a value type (a struct, or a C++ value
   /// type), whose lifecycle methods must be `mutating`. A class or a C++
   /// reference type rejects `mutating`, and a macro can't tell which it is.
@@ -300,7 +359,7 @@ private struct PimplArguments {
 
   static func parse(_ node: AttributeSyntax) -> Parsed {
     var result = PimplArguments(
-      pointer: .identifier(defaultPointerName), valueType: false)
+      pointer: .identifier(defaultPointerName), copyable: false, valueType: false)
     guard let arguments = node.arguments?.as(LabeledExprListSyntax.self) else {
       return .valid(result)
     }
@@ -320,6 +379,12 @@ private struct PimplArguments {
               node: argument.expression, message: PimplDiagnostic.pointerNotIdentifier(name)))
         }
         result.pointer = .identifier(name)
+      case "copyable":
+        guard let value = argument.expression.booleanLiteral else {
+          return .invalid(
+            Diagnostic(node: argument.expression, message: PimplDiagnostic.copyableNotBooleanLiteral))
+        }
+        result.copyable = value
       case "valueType":
         guard let value = argument.expression.booleanLiteral else {
           return .invalid(
@@ -682,6 +747,7 @@ private enum PimplDiagnostic: DiagnosticMessage {
   case notAnExtension
   case pointerNotStringLiteral
   case pointerNotIdentifier(String)
+  case copyableNotBooleanLiteral
   case valueTypeNotBooleanLiteral
   case letProperty(name: String)
   case missingTypeAnnotation(name: String)
@@ -704,6 +770,8 @@ private enum PimplDiagnostic: DiagnosticMessage {
       "'@Pimpl' requires a string literal naming the 'UnsafeMutableRawPointer?' property that holds the storage"
     case .pointerNotIdentifier(let name):
       "'@Pimpl' requires the name of the 'UnsafeMutableRawPointer?' property that holds the storage, not '\(name)'"
+    case .copyableNotBooleanLiteral:
+      "'@Pimpl' requires a Boolean literal for 'copyable'"
     case .valueTypeNotBooleanLiteral:
       "'@Pimpl' requires a Boolean literal for 'valueType'"
     case .letProperty(let name):
@@ -735,6 +803,7 @@ private enum PimplDiagnostic: DiagnosticMessage {
       case .notAnExtension: "notAnExtension"
       case .pointerNotStringLiteral: "pointerNotStringLiteral"
       case .pointerNotIdentifier: "pointerNotIdentifier"
+      case .copyableNotBooleanLiteral: "copyableNotBooleanLiteral"
       case .valueTypeNotBooleanLiteral: "valueTypeNotBooleanLiteral"
       case .letProperty: "letProperty"
       case .missingTypeAnnotation: "missingTypeAnnotation"

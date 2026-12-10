@@ -14,7 +14,7 @@ protocol Delegate {}
 
 final class Owner { var pImpl: UnsafeMutableRawPointer? }
 
-@Pimpl
+@Pimpl(copyable: true)
 extension Owner {
   var delegate: any Delegate // expected-warning {{Performance: 'delegate' uses an existential}}
   var count: Int = 0

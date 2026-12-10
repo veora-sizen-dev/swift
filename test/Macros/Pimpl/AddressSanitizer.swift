@@ -48,7 +48,7 @@ struct Value {
   var storage: UnsafeMutableRawPointer?
 }
 
-@Pimpl("storage", valueType: true)
+@Pimpl("storage", valueType: true, copyable: true)
 extension Value {
   var count: Int = 0
   var tracker: Tracker? = Tracker()
@@ -96,8 +96,8 @@ func teardown() {
   // TEARDOWN: after deinitPimpl: live 0
 }
 
-/// A copy of a value-type owner shares its storage, so the second
-/// `deinitPimpl()` releases it again.
+/// A value-type owner copied without `initPimpl(copying:)` shares its
+/// storage, so the second `deinitPimpl()` releases it again.
 func bitwiseCopy() {
   var value = Value()
   value.initPimpl(count: 1)

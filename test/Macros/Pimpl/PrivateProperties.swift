@@ -23,7 +23,9 @@
 // EXPANSION-LABEL: init(name: consuming String, hits: consuming Int, secret: consuming Secret, last: consuming String?) {
 // EXPANSION: @unsafe static func allocatePimpl(name: consuming String) -> UnsafeMutableRawPointer {
 // EXPANSION-NEXT: unsafe UnsafeMutableRawPointer(Unmanaged.passRetained(PimplStorage(name: name, hits: 0, secret: Secret(), last: nil)).toOpaque())
+// EXPANSION: return unsafe UnsafeMutableRawPointer(Unmanaged.passRetained(PimplStorage(name: _pimplCopy(source.name), hits: _pimplCopy(source.hits), secret: _pimplCopy(source.secret), last: _pimplCopy(source.last))).toOpaque())
 // EXPANSION: {{^}}func initPimpl(name: consuming String) {
+// EXPANSION: {{^}}func initPimpl(copying other: borrowing Cache) {
 
 // EXPANSION-LABEL: init(token: consuming Token) {
 // EXPANSION: @unsafe private static func allocatePimpl(token: consuming Token) -> UnsafeMutableRawPointer {
@@ -40,6 +42,7 @@
 // EXPANSION: {{^}}func initPimpl(count: consuming Int = 0) {
 
 // CHECK: cache: 11 22, last c
+// CHECK-NEXT: copy: 33
 // CHECK-NEXT: narrowed: 6
 // CHECK-NEXT: file-private: 5
 // CHECK-NEXT: counted: 4
@@ -47,14 +50,14 @@
 //--- owners.swift
 private struct Secret { var value = 0 }
 
-/// `initPimpl` stays internal.
+/// `initPimpl` stays internal, and a copy keeps the private values.
 @safe final class Cache {
   var pImpl: UnsafeMutableRawPointer?
   init() {}
   deinit { deinitPimpl() }
 }
 
-@Pimpl
+@Pimpl(copyable: true)
 extension Cache {
   var name: String
   private var hits: Int = 0
@@ -129,6 +132,9 @@ func misuse(_ cache: Cache, _ narrowed: Narrowed) {
 let cache = Cache()
 cache.initPimpl(name: "c")
 print("cache: \(cache.hit()) \(cache.hit()), last \(cache.lastName ?? "-")")
+let copy = Cache()
+copy.initPimpl(copying: cache)
+print("copy: \(copy.hit())")
 print("narrowed: \(Narrowed(token: 3).doubled)")
 print("file-private: \(makeFilePrivate().value)")
 let counted = Counted()

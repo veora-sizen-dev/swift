@@ -13,7 +13,7 @@ final class Ref {}
   var pImpl: UnsafeMutableRawPointer?
 }
 
-@Pimpl("pImpl")
+@Pimpl("pImpl", copyable: true)
 extension Owner {
   var count: Int = 0
   var name: String = ""
@@ -24,7 +24,7 @@ extension Owner {
   var storage: UnsafeMutableRawPointer?
 }
 
-@Pimpl("storage", valueType: true)
+@Pimpl("storage", valueType: true, copyable: true)
 extension Value {
   var names: [String] = []
 }
@@ -37,10 +37,12 @@ func useProperties(_ owner: Owner) -> Int {
 }
 
 // From outside.
-func useLifecycle(_ owner: Owner, _ value: inout Value) {
+func useLifecycle(_ owner: Owner, _ other: Owner, _ value: inout Value, _ otherValue: borrowing Value) {
   owner.initPimpl(count: 1)
   owner.deinitPimpl()
-  value.initPimpl()
+  owner.initPimpl(copying: other)
+  owner.deinitPimpl()
+  value.initPimpl(copying: otherValue)
   value.names.append("x")
   value.deinitPimpl()
 }
@@ -57,6 +59,11 @@ func useStatics() {
   // expected-warning@+2 {{expression uses unsafe constructs but is not marked with 'unsafe'}}
   // expected-note@+1 {{reference to unsafe static method 'allocatePimpl(count:name:delegate:)'}}
   let pointer = Owner.allocatePimpl()
+  // expected-warning@+3 {{expression uses unsafe constructs but is not marked with 'unsafe'}}
+  // expected-note@+2 {{reference to unsafe static method 'copyPimpl'}}
+  // expected-note@+1 {{reference to let 'pointer' involves unsafe type 'UnsafeMutableRawPointer'}}
+  let copy = Owner.copyPimpl(pointer)
+  unsafe Owner.destroyPimpl(copy)
   unsafe Owner.destroyPimpl(pointer)
 }
 

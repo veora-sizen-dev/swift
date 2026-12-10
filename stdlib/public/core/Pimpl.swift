@@ -46,11 +46,17 @@
 ///   without one defaults to `nil`. It traps if the storage already exists.
 /// - `deinitPimpl()` sets the pointer property to `nil` and then frees the
 ///   storage, and does nothing if there is none.
+/// - `initPimpl(copying:)`, only with `copyable: true`, creates the storage
+///   holding a copy of each of another value's properties, for implementing
+///   value semantics. Every property has to be copyable. It traps if the
+///   storage already exists. If the other value has none, as after a C++
+///   move, neither does the copy.
 ///
 /// These are built on `@unsafe` static functions that take or return the
 /// pointer instead of reading it out of `self`, for code that only has the
-/// pointer: `allocatePimpl(name:favoriteColor:)` and `destroyPimpl(_:)`.
-/// Matching each allocation with one destroy is then the caller's business.
+/// pointer: `allocatePimpl(name:favoriteColor:)`, `destroyPimpl(_:)`, and,
+/// with `copyable: true`, `copyPimpl(_:)`. Matching each allocation with one
+/// destroy is then the caller's business.
 ///
 /// Accessing a property while the pointer is `nil`, before `initPimpl` or
 /// after `deinitPimpl()`, traps.
@@ -63,7 +69,7 @@
 /// `valueType: true`:
 ///
 /// ```swift
-/// @Pimpl("swiftStorage", valueType: true)
+/// @Pimpl("swiftStorage", valueType: true, copyable: true)
 /// extension CxxPerson { … }
 /// ```
 ///
@@ -73,10 +79,12 @@
 /// property: 'self' is immutable" in `initPimpl` or `deinitPimpl()` means it's
 /// a value type, and needs `valueType: true`.
 ///
-/// Copying a value-type owner copies the pointer, not the storage, so the
-/// copies share the storage, and the second `deinitPimpl()` frees it again.
-/// For the same reason, a synthesized `Equatable` or `Hashable` conformance
-/// compares the pointer, not the properties.
+/// Copying a value-type owner copies the pointer, not the storage. A copyable
+/// value-type owner needs a copy operation that calls `initPimpl(copying:)`,
+/// such as a C++ copy constructor; otherwise the copies share the storage, and
+/// the second `deinitPimpl()` frees it again. For the same reason, a
+/// synthesized `Equatable` or `Hashable` conformance compares the pointer, not
+/// the properties.
 ///
 /// A noncopyable struct can't call the `mutating` `deinitPimpl()` from its
 /// `deinit`, where `self` is immutable. Nothing else shares its storage, so it
@@ -130,13 +138,14 @@
 ///     identifier.
 ///   - valueType: Whether the extended type is a value type, whose lifecycle
 ///     methods are `mutating`.
+///   - copyable: Whether to generate `initPimpl(copying:)` and `copyPimpl(_:)`.
 @attached(memberAttribute)
 @attached(
   member,
-  names: named(PimplStorage), named(allocatePimpl), named(destroyPimpl),
-  named(initPimpl), named(deinitPimpl))
+  names: named(PimplStorage), named(allocatePimpl), named(copyPimpl),
+  named(destroyPimpl), named(initPimpl), named(deinitPimpl))
 public macro Pimpl(
-  _ pointer: String = "pImpl", valueType: Bool = false
+  _ pointer: String = "pImpl", valueType: Bool = false, copyable: Bool = false
 ) = #externalMacro(module: "SwiftMacros", type: "PimplMacro")
 
 /// Turns a property into a computed property backed by `@Pimpl` storage.
@@ -216,6 +225,14 @@ public func _pimplTake(
   _ pointer: inout UnsafeMutableRawPointer
 ) -> UnsafeMutableRawPointer? {
   nil
+}
+
+/// Returns a copy of `value`. A noncopyable field of a `copyable: true`
+/// extension fails to type-check here, with an error that names its type.
+@export(implementation)
+@_transparent
+public func _pimplCopy<T>(_ value: borrowing T) -> T {
+  copy value
 }
 
 /// Makes an instantaneous modify access to `value`, which traps if another

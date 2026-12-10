@@ -24,39 +24,39 @@
 
 //--- right.swift
 final class SwiftFinalClass { var storage: UnsafeMutableRawPointer?; init() {} }
-@Pimpl("storage", valueType: false)
+@Pimpl("storage", valueType: false, copyable: true)
 extension SwiftFinalClass { var count: Int = 0 }
-func use(_ o: SwiftFinalClass) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl() }
+func use(_ o: SwiftFinalClass, _ other: SwiftFinalClass) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl(); o.initPimpl(copying: other) }
 extension SwiftFinalClass { func selfUse() { initPimpl(); deinitPimpl() } }
 
 class SwiftOpenClass { var storage: UnsafeMutableRawPointer?; init() {} }
-@Pimpl("storage", valueType: false)
+@Pimpl("storage", valueType: false, copyable: true)
 extension SwiftOpenClass { var count: Int = 0 }
-func use(_ o: SwiftOpenClass) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl() }
+func use(_ o: SwiftOpenClass, _ other: SwiftOpenClass) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl(); o.initPimpl(copying: other) }
 extension SwiftOpenClass { func selfUse() { initPimpl(); deinitPimpl() } }
 
 final class SwiftGenericClass<T> { var storage: UnsafeMutableRawPointer?; init() {} }
-@Pimpl("storage", valueType: false)
+@Pimpl("storage", valueType: false, copyable: true)
 extension SwiftGenericClass { var count: Int = 0 }
-func use(_ o: SwiftGenericClass<Int>) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl() }
+func use(_ o: SwiftGenericClass<Int>, _ other: SwiftGenericClass<Int>) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl(); o.initPimpl(copying: other) }
 extension SwiftGenericClass { func selfUse() { initPimpl(); deinitPimpl() } }
 
 enum Outer { final class Nested { var storage: UnsafeMutableRawPointer?; init() {} } }
-@Pimpl("storage", valueType: false)
+@Pimpl("storage", valueType: false, copyable: true)
 extension Outer.Nested { var count: Int = 0 }
-func use(_ o: Outer.Nested) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl() }
+func use(_ o: Outer.Nested, _ other: Outer.Nested) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl(); o.initPimpl(copying: other) }
 extension Outer.Nested { func selfUse() { initPimpl(); deinitPimpl() } }
 
 struct SwiftStruct { var storage: UnsafeMutableRawPointer? }
-@Pimpl("storage", valueType: true)
+@Pimpl("storage", valueType: true, copyable: true)
 extension SwiftStruct { var count: Int = 0 }
-func use(_ o: inout SwiftStruct) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl() }
+func use(_ o: inout SwiftStruct, _ other: borrowing SwiftStruct) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl(); o.initPimpl(copying: other) }
 extension SwiftStruct { mutating func selfUse() { initPimpl(); deinitPimpl() } }
 
 struct SwiftNoncopyable: ~Copyable { var storage: UnsafeMutableRawPointer? }
-@Pimpl("storage", valueType: true)
+@Pimpl("storage", valueType: true, copyable: true)
 extension SwiftNoncopyable { var count: Int = 0 }
-func use(_ o: inout SwiftNoncopyable) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl() }
+func use(_ o: inout SwiftNoncopyable, _ other: borrowing SwiftNoncopyable) { o.initPimpl(count: 1); o.count += 1; o.deinitPimpl(); o.initPimpl(copying: other) }
 extension SwiftNoncopyable { mutating func selfUse() { initPimpl(); deinitPimpl() } }
 //--- wrong-SwiftFinalClass.swift
 final class SwiftFinalClass { var storage: UnsafeMutableRawPointer?; init() {} }

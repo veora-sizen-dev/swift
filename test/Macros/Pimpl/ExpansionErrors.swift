@@ -5,6 +5,12 @@
 
 // Mistakes the macro can't see in the syntax are errors inside the expansion.
 
+// A noncopyable property in a `copyable: true` extension: the error names
+// its type.
+// RUN: not %target-swift-frontend -typecheck -diagnostic-style llvm -plugin-path %swift-plugin-dir %t/noncopyable.swift 2>&1 | %FileCheck --check-prefix=NONCOPYABLE %s
+// NONCOPYABLE: error: global function '_pimplCopy' requires that 'Counter' conform to 'Copyable'
+// NONCOPYABLE-NOT: error:
+
 // A non-optional pointer property: one error, from `_pimplTake`.
 // RUN: not %target-swift-frontend -typecheck -diagnostic-style llvm -plugin-path %swift-plugin-dir %t/non-optional.swift 2>&1 | %FileCheck --check-prefix=NONOPTIONAL %s
 // NONOPTIONAL-NOT: {{error|warning}}:
@@ -20,13 +26,23 @@
 // RUN: not %target-swift-frontend -typecheck -diagnostic-style llvm -plugin-path %swift-plugin-dir %t/two-extensions.swift 2>&1 | %FileCheck --check-prefix=TWO %s
 // TWO: error: invalid redeclaration of 'PimplStorage'
 
+//--- noncopyable.swift
+struct Counter: ~Copyable { var value = 0 }
+
+final class Owner { var pImpl: UnsafeMutableRawPointer? }
+
+@Pimpl(copyable: true)
+extension Owner {
+  var counter: Counter = Counter()
+}
+
 //--- non-optional.swift
 final class Owner {
   var storage: UnsafeMutableRawPointer
   init() { storage = unsafe Owner.allocatePimpl() }
 }
 
-@Pimpl("storage")
+@Pimpl("storage", copyable: true)
 extension Owner {
   var count: Int = 0
 }
