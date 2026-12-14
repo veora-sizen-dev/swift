@@ -71,6 +71,23 @@ public protocol BorrowingIteratorProtocol<Element, Failure>: ~Copyable, ~Escapab
   ///   In that case, the iterator's position is set to the end of the underlying type.
   @_lifetime(self: copy self)
   mutating func skip(by maxOffset: Int) throws(Failure) -> Int
+  
+  /// Advances the position of this iterator by the specified offset, or until
+  /// the end of the underlying type's elements.
+  ///
+  /// - Parameter offset: The maximum number of elements
+  ///   to offset the position of this iterator. `offset` must be
+  ///   nonnegative. On return, `offset` is set to zero if the
+  ///   operation succeeded without hitting the limit; otherwise,
+  ///   `offset` reflects the number of elements that couldn’t be skipped.
+  /// - Returns: The number of items that were skipped. If the returned count
+  ///   is less than `offset`, then the underlying type did not have
+  ///   enough elements left to skip the requested number of items.
+  ///   In that case, the iterator's position is set to the end of the underlying type.
+  @available(SwiftStdlib 6.5, *)
+  @discardableResult
+  @_lifetime(self: copy self)
+  mutating func skip(by offset: inout Int) throws(Failure) -> Int
 }
 
 @available(SwiftStdlib 6.4, *)
@@ -93,18 +110,40 @@ extension BorrowingIteratorProtocol where Self: ~Copyable & ~Escapable, Element:
   /// - Returns: The number of items that were skipped. If the returned count is
   ///   less than `offset`, the underlying type did not have enough elements
   ///   left.
+  @discardableResult
+  @export(implementation)
+  @_lifetime(self: copy self)
+  internal mutating func _skip(by offset: inout Int) throws(Failure) -> Int {
+    _precondition(offset >= 0, "Can't skip by a negative offset")
+    let initial = offset
+    while offset > 0 {
+      let span = try nextSpan(maxCount: offset)
+      if span.isEmpty { break }
+      offset &-= span.count
+    }
+    return initial &- offset
+  }
+  
   @available(SwiftStdlib 6.4, *)
   @export(implementation)
   @_lifetime(self: copy self)
   public mutating func skip(by offset: Int) throws(Failure) -> Int {
-    _precondition(offset >= 0, "Can't skip by a negative offset")
     var remainder = offset
-    while remainder > 0 {
-      let span = try nextSpan(maxCount: remainder)
-      if span.isEmpty { break }
-      remainder &-= span.count
+    // TODO: Use correct availability for protocol-based skip(by:)
+    if #available(anyAppleOS 9999, *) {
+      try skip(by: &remainder)
+    } else {
+      try _skip(by: &remainder)
     }
     return offset &- remainder
+  }
+  
+  @available(SwiftStdlib 6.4, *)
+  @discardableResult
+  @export(implementation)
+  @_lifetime(self: copy self)
+  public mutating func skip(by offset: inout Int) throws(Failure) -> Int {
+    try _skip(by: &offset)
   }
 }
 
