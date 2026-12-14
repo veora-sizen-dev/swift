@@ -5223,6 +5223,17 @@ emitEndBorrowsAtEnclosingGuaranteedBoundary(SILValue lifetimeToEnd,
   auto introducer = introducers[0];
   assert(introducer->getType().isAddressOnly(*pass.function));
   auto borrow = BorrowedValue(introducer);
+
+  // The enclosing scope's ends are only valid places to end lifetimeToEnd if
+  // its def dominates them.
+  auto *def = lifetimeToEnd->getDefiningInstruction();
+  bool dominatesScopeEnds = borrow.visitLocalScopeEndingUses([&](Operand *use) {
+    return pass.domInfo->dominates(def, use->getUser());
+  });
+  if (!dominatesScopeEnds) {
+    emitEndBorrows(lifetimeToEnd, pass);
+    return;
+  }
   borrow.visitLocalScopeEndingUses([&](Operand *use) {
     assert(!PhiOperand(use));
     pass.getBuilder(use->getUser()->getIterator())
