@@ -4145,3 +4145,37 @@ bb3:
   %11 = tuple ()
   return %11 : $()
 }
+
+// A destructure that is only executed on one path must end the load_borrow of
+// a loadable element where the load_borrow dominates. The enclosing
+// @guaranteed argument's scope ends at the return, which bb2 doesn't dominate.
+//
+// CHECK-LABEL: sil [ossa] @zziDestructureTupleLoadableElementConditional : $@convention(thin) <T> (@in_guaranteed (Klass, T), Builtin.Int1) -> () {
+// CHECK:       bb0(%0 : $*(Klass, T), %1 : $Builtin.Int1):
+// CHECK:         cond_br %1, [[THEN:bb[0-9]+]], [[ELSE:bb[0-9]+]]
+// CHECK:       [[THEN]]:
+// CHECK:         [[ELT:%[^ ]+]] = tuple_element_addr %0 : $*(Klass, T), 0
+// CHECK:         [[LB:%[^ ]+]] = load_borrow [[ELT]] : $*Klass
+// CHECK:         apply {{%[^(]+}}([[LB]])
+// CHECK-NEXT:    end_borrow [[LB]] : $Klass
+// CHECK-NEXT:    br [[JOIN:bb[0-9]+]]
+// CHECK:       [[JOIN]]:
+// CHECK-NOT:     end_borrow
+// CHECK:       } // end sil function 'zziDestructureTupleLoadableElementConditional'
+sil [ossa] @zziDestructureTupleLoadableElementConditional : $@convention(thin) <T> (@in_guaranteed (Klass, T), Bool) -> () {
+bb0(%0 : @guaranteed $(Klass, T), %1 : $Bool):
+  cond_br %1, bb1, bb2
+
+bb1:
+  (%3, %4) = destructure_tuple %0 : $(Klass, T)
+  %5 = function_ref @zzbExtractUseKlass : $@convention(thin) (@guaranteed Klass) -> ()
+  %6 = apply %5(%3) : $@convention(thin) (@guaranteed Klass) -> ()
+  br bb3
+
+bb2:
+  br bb3
+
+bb3:
+  %9 = tuple ()
+  return %9 : $()
+}
