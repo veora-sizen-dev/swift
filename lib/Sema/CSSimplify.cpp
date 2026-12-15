@@ -14047,7 +14047,7 @@ ConstraintSystem::SolutionKind ConstraintSystem::simplifyApplicableFnConstraint(
     // A call to a single-yield function has the yielded type.
     Type result2 = func2->getResult();
     if (func2->isCoroutine()) {
-      result2 = func2->getSingleYield().getType();
+      result2 = getSingleYieldCallType(func2, func1->getResult());
     }
 
     // Erase all of the opened existentials.
@@ -14884,13 +14884,6 @@ ConstraintSystem::simplifyLValueObjectConstraint(
     }
 
     return SolutionKind::Unsolved;
-  };
-
-  auto isOrCanBeLValueType = [](Type type) {
-    if (auto *typeVar = type->getAs<TypeVariableType>()) {
-      return typeVar->getImpl().canBindToLValue();
-    }
-    return type->is<LValueType>();
   };
 
   if (lvalueTy->is<HoleType>()) {
