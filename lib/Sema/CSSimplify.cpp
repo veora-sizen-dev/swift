@@ -14044,10 +14044,19 @@ ConstraintSystem::SolutionKind ConstraintSystem::simplifyApplicableFnConstraint(
       break;
     }
 
-    // A call to a single-yield function has the yielded type.
+    // A call to a single-yield function has the yielded type. A call that
+    // yields `inout` can be an lvalue.
     Type result2 = func2->getResult();
     if (func2->isCoroutine()) {
-      result2 = func2->getSingleYield().getType();
+      Type result1 = func1->getResult();
+      if (func2->getSingleYield().isInOut()) {
+        if (auto *typeVar = result1->getAs<TypeVariableType>()) {
+          typeVar = getRepresentative(typeVar);
+          typeVar->getImpl().setCanBindToLValue(getTrail(), /*enabled=*/true);
+          result1 = typeVar;
+        }
+      }
+      result2 = getSingleYieldCallType(func2, result1);
     }
 
     // Erase all of the opened existentials.
@@ -14886,12 +14895,8 @@ ConstraintSystem::simplifyLValueObjectConstraint(
     return SolutionKind::Unsolved;
   };
 
-  auto isOrCanBeLValueType = [](Type type) {
-    if (auto *typeVar = type->getAs<TypeVariableType>()) {
-      return typeVar->getImpl().canBindToLValue();
-    }
-    return type->is<LValueType>();
-  };
+  if (lvalueTy->isTypeVariableOrMember())
+    return formUnsolved();
 
   if (lvalueTy->is<HoleType>()) {
     if (!shouldAttemptFixes())
@@ -14912,9 +14917,6 @@ ConstraintSystem::simplifyLValueObjectConstraint(
 
     lvalueTy = LValueType::get(lvalueTy);
   }
-
-  if (lvalueTy->isTypeVariableOrMember())
-    return formUnsolved();
 
   // TODO: This operation deserves its own locator just like OptionalObject.
   addConstraint(ConstraintKind::Equal,
